@@ -25,18 +25,35 @@ module.exports = async (req, res) => {
     const rows = mem.ok ? await mem.json() : [];
     if (!rows.some(m => m.role === 'owner' || m.role === 'adult')) return res.status(403).json({ error: 'Only parents can do this.' });
 
-    // A person already in the household as Staff or Helper (like the TV screen) can get a new password from a parent.
+    // A parent sets a new password for someone already in the household.
+    // Staff, Helpers (like the TV screen) and children: any time.
+    // Parents and adult household members: only until they sign in for the first time, because their money is private.
     if (body.user_id) {
       const uid = String(body.user_id);
       if (!UUID.test(uid)) return res.status(400).json({ error: 'Pick a person.' });
+      if (uid === user.id) return res.status(400).json({ error: 'Pick a person.' });
       const key0 = process.env.SUPABASE_SERVICE_ROLE_KEY;
       if (!key0) return res.status(500).json({ error: 'This is not set up yet.' });
-      const admin0 = { apikey: key0, Authorization: 'Bearer ' + key0, 'content-type': 'application/json' };
+      const admin0 = { apikey: key0, 'content-type': 'application/json' };
+      if (String(key0).trim().startsWith('eyJ')) admin0.Authorization = 'Bearer ' + key0;
       const m2 = await fetch(SUPABASE_URL + '/rest/v1/household_members?select=role&user_id=eq.' + encodeURIComponent(uid) + '&household_id=eq.' + encodeURIComponent(hid), { headers: asUser });
       const r2 = m2.ok ? await m2.json() : [];
-      if (!r2.some(x => x.role === 'staff' || x.role === 'helper')) return res.status(403).json({ error: 'You can only do this for Staff and Helpers.' });
+      const role = r2[0] && r2[0].role;
+      if (!role || role === 'owner') return res.status(403).json({ error: 'You cannot change this person.' });
+      const got = await fetch(SUPABASE_URL + '/auth/v1/admin/users/' + uid, { headers: admin0 });
+      const target = got.ok ? await got.json() : null;
+      if (!target) return res.status(200).json({ status: 'failed' });
+      let anyTime = role === 'staff' || role === 'helper';
+      if (role === 'kid') {
+        const t = await fetch(SUPABASE_URL + '/rest/v1/app_data?select=data&module=eq.member_types&household_id=eq.' + encodeURIComponent(hid), { headers: admin0 });
+        const tj = t.ok ? await t.json() : [];
+        const types = (tj[0] && tj[0].data) || {};
+        const isAdult = !!((types.adult || {})[uid] || (types.adultEmail || {})[lc(target.email)]);
+        if (!isAdult) anyTime = true;
+      }
+      if (!anyTime && target.last_sign_in_at) return res.status(200).json({ status: 'signed_in', email: target.email || '' });
       const up0 = await fetch(SUPABASE_URL + '/auth/v1/admin/users/' + uid, { method: 'PUT', headers: admin0, body: JSON.stringify({ password, email_confirm: true }) });
-      return res.status(200).json({ status: up0.ok ? 'updated' : 'failed' });
+      return res.status(200).json({ status: up0.ok ? 'updated' : 'failed', email: target.email || '' });
     }
 
     const inv = await fetch(SUPABASE_URL + '/rest/v1/household_invites?select=email&household_id=eq.' + encodeURIComponent(hid), { headers: asUser });
