@@ -96,13 +96,14 @@
     const sendCard = S.ppSend ? '<div class="card" style="margin-top:18px;border-left:4px solid var(--gold)"><h2>Send this to ' + esc(S.ppSend.name) + '</h2>' +
       '<p class="note">Tap Text it. Your Messages app opens with this message in it. Pick ' + esc(S.ppSend.name) + ' or type their number, then tap Send.</p>' +
       '<textarea id="pp_sendtext" readonly rows="9" style="width:100%;box-sizing:border-box;font-size:15px;margin:8px 0">' + esc(S.ppSend.text) + '</textarea>' +
-      '<label for="pp_phone">Their cell phone number (you can leave this blank)</label><input id="pp_phone" type="tel" autocomplete="off" placeholder="704 555 0123">' +
+      '<label for="pp_phone">Their cell phone number (you can leave this blank)</label><input id="pp_phone" type="tel" autocomplete="off" placeholder="704 555 0123" value="' + esc(S.ppSend.phone || '') + '">' +
       '<div style="display:flex;gap:10px;flex-wrap:wrap;margin-top:12px"><a class="btn" id="pp_sms" href="#">Text it</a><button class="btn ghost" id="pp_copy">Copy message</button><button class="btn ghost" id="pp_done">Done</button></div>' +
       '<p class="note" id="pp_copied">On a computer, tap Copy message and paste it into a text or email.</p></div>' : '';
     const msg = S.ppMsg ? '<div class="card" style="margin-top:18px;border-left:4px solid var(--gold)"><p style="margin:0">' + esc(S.ppMsg) + '</p></div>' : '';
     const form = '<div class="card" style="margin-top:18px"><h2>Add a person</h2>' +
       '<label for="pp_name">Name</label><input id="pp_name" placeholder="First name" autocomplete="off" name="pp_member_name">' +
       '<label for="pp_email">Email they will sign in with</label><input id="pp_email" type="email" autocomplete="off">' +
+      '<label for="pp_cell">Their cell phone number (for the sign-in text)</label><input id="pp_cell" type="tel" autocomplete="off" placeholder="704 555 0123">' +
       '<label for="pp_role">Role</label><select id="pp_role">' + roleOpts('kid') + '</select>' +
       '<div id="pp_trow"><label for="pp_type">Is this person an adult or a child?</label><select id="pp_type"><option value="adult">Adult</option><option value="child">Child, 13 and under</option></select>' +
       '<p class="note" id="pp_tnote"></p></div>' +
@@ -157,7 +158,7 @@ return '<div class="eyebrow">' + esc(S.hh.name) + '</div><h1>People.</h1><div cl
     const add = $$('#pp_add');
     if (add) add.onclick = async () => {
       const email = $$('#pp_email').value.trim(), name = $$('#pp_name').value.trim(), role = $$('#pp_role').value;
-      const pw = $$('#pp_pw').value;
+      const pw = $$('#pp_pw').value, cell = $$('#pp_cell').value.trim();
       if (!email) { alert('Type their email.'); return; }
       if (pw.length < 8) { alert('Type a temporary password with at least 8 characters.'); return; }
       add.disabled = true;
@@ -170,7 +171,7 @@ return '<div class="eyebrow">' + esc(S.hh.name) + '</div><h1>People.</h1><div cl
       else {
         const st = await makeLogin(email, pw), bad = loginMsg(st, name || email);
         if (bad) S.ppMsg = bad;
-        else { S.ppMsg = (name || email) + ' is added. Send them the message below so they can sign in.'; S.ppSend = { name: name || email, text: inviteText(name, email, pw) }; }
+        else { S.ppMsg = (name || email) + ' is added. Send them the message below so they can sign in.'; S.ppSend = { name: name || email, phone: cell, text: inviteText(name, email, pw) }; }
       }
       await reloadMembers();
       if (isAdultKid) {
