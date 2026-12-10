@@ -44,15 +44,13 @@
       const { data: { session } } = await sb.auth.getSession();
       const r = await fetch('/api/create-member', { method: 'POST', headers: { 'content-type': 'application/json', Authorization: 'Bearer ' + (session ? session.access_token : '') }, body: JSON.stringify({ email, password, user_id: userId || undefined, household_id: S.me.household_id }) });
       const j = await r.json().catch(() => ({}));
+      makeLogin.email = j.email || '';
       return j.status || 'failed';
     } catch (e) { return 'failed'; }
   }
   const loginMsg = (st, who) => (st === 'created' || st === 'updated') ? ''
     : st === 'exists' ? who + ' already has an account of their own. They sign in with their own password.'
     : 'The sign-in could not be created. Please try again.';
-  async function copyText(t) {
-    try { await navigator.clipboard.writeText(t); return true; } catch (e) { try { window.prompt('Copy this invitation, then paste it into a message:', t); return true; } catch (e2) { return false; } }
-  }
 
   window.loadInvites = async function () {
     try {
@@ -83,7 +81,7 @@
         return '<div class="row"><div style="flex:1"><div style="font-weight:600">' + name + '</div><div class="note">' + (isAdultRec(m) ? 'Adult household member · private money' : ROLE[m.role]) + (m.can_see_money ? ' · sees money' : '') + '</div></div></div>';
       }
       return '<div class="card" style="margin:10px 0;padding:14px"><div style="display:flex;justify-content:space-between;gap:10px;align-items:center;flex-wrap:wrap"><div style="font-weight:600">' + name + '</div>' +
-        '<span>' + ((m.role === 'staff' || m.role === 'helper') ? '<button class="btn ghost" style="min-height:32px;padding:0 12px;margin-right:8px" data-ppsetpw="' + id + '">Set password</button>' : '') + '<button class="btn ghost" style="min-height:32px;padding:0 12px" data-ppdel="' + id + '">Remove</button></span></div>' +
+        '<span>' + (m.role !== 'owner' ? '<button class="btn ghost" style="min-height:32px;padding:0 12px;margin-right:8px" data-ppsetpw="' + id + '">Set password</button>' : '') + '<button class="btn ghost" style="min-height:32px;padding:0 12px" data-ppdel="' + id + '">Remove</button></span></div>' +
         '<label for="r_' + id + '">Role</label><select id="r_' + id + '" data-pprole="' + id + '">' + roleOpts(m.role) + '</select>' +
         (m.role === 'kid' ? '<label for="t_' + id + '">Type</label><select id="t_' + id + '" data-pptype="' + id + '"><option value="adult"' + (isAdultRec(m) ? ' selected' : '') + '>Adult</option><option value="child"' + (isAdultRec(m) ? '' : ' selected') + '>Child, 13 and under</option></select>' : '') +
         (m.role === 'adult' ? '<label class="pp-chk" style="margin-top:10px"><input type="checkbox" data-ppmoney="' + id + '"' + (m.can_see_money ? ' checked' : '') + '> Can see money</label>'
@@ -93,8 +91,14 @@
 (m.role !== 'adult' ? '<label class="pp-chk" style="margin-top:10px"><input type="checkbox" data-pptv="' + id + '"' + ((S.cal.tv || {})[id] ? ' checked' : '') + '> This is the TV screen account. It opens only the family board and cannot leave it.</label>' : '') +
         '</div>';
     }).join('');
-    const pend = S.invites.length ? '<div class="card" style="margin-top:18px"><h2>Waiting to sign in</h2><p class="note">They join your household the first time they sign in. They tap Sign in, type this email and the password you gave them, and do not create an account. Forgot the password? Tap Set password to make a new one.</p>' +
+    const pend = S.invites.length ? '<div class="card" style="margin-top:18px"><h2>Waiting to sign in</h2><p class="note">They join your household the first time they sign in. They tap Sign in, type this email and the password you gave them, and do not create an account. Forgot the password? Tap Set password to make a new one, then send them the message.</p>' +
       S.invites.map(i => '<div class="row"><div style="flex:1"><div style="font-weight:600">' + esc(i.display_name || i.email) + '</div><div class="note">' + esc(i.email) + ' · ' + esc(ROLE[i.role] || i.role) + '</div></div><button class="btn ghost" style="min-height:32px;padding:0 12px;margin-right:8px" data-ppresend="' + esc(i.email) + '" data-ppname="' + esc(i.display_name || '') + '">Set password</button><button class="btn ghost" style="min-height:32px;padding:0 12px" data-ppcancel="' + i.id + '">Cancel</button></div>').join('') + '</div>' : '';
+    const sendCard = S.ppSend ? '<div class="card" style="margin-top:18px;border-left:4px solid var(--gold)"><h2>Send this to ' + esc(S.ppSend.name) + '</h2>' +
+      '<p class="note">Tap Text it. Your Messages app opens with this message in it. Pick ' + esc(S.ppSend.name) + ' or type their number, then tap Send.</p>' +
+      '<textarea id="pp_sendtext" readonly rows="9" style="width:100%;box-sizing:border-box;font-size:15px;margin:8px 0">' + esc(S.ppSend.text) + '</textarea>' +
+      '<label for="pp_phone">Their cell phone number (you can leave this blank)</label><input id="pp_phone" type="tel" autocomplete="off" placeholder="704 555 0123">' +
+      '<div style="display:flex;gap:10px;flex-wrap:wrap;margin-top:12px"><a class="btn" id="pp_sms" href="#">Text it</a><button class="btn ghost" id="pp_copy">Copy message</button><button class="btn ghost" id="pp_done">Done</button></div>' +
+      '<p class="note" id="pp_copied">On a computer, tap Copy message and paste it into a text or email.</p></div>' : '';
     const msg = S.ppMsg ? '<div class="card" style="margin-top:18px;border-left:4px solid var(--gold)"><p style="margin:0">' + esc(S.ppMsg) + '</p></div>' : '';
     const form = '<div class="card" style="margin-top:18px"><h2>Add a person</h2>' +
       '<label for="pp_name">Name</label><input id="pp_name" placeholder="First name" autocomplete="off" name="pp_member_name">' +
@@ -117,7 +121,7 @@ const tvHelp = '<div class="card" style="margin-top:18px"><h2>Set up a TV screen
 '<p class="note">Forgot the TV password? Under Your household, tap Set password on the TV row and type a new one. Then sign in on the TV with the new password.</p>' +
 '<p class="note">The + sign works with Gmail and Google Workspace email. If your email provider does not accept it, use a different email address.</p></div>';
 return '<div class="eyebrow">' + esc(S.hh.name) + '</div><h1>People.</h1><div class="rule"></div>' +
-      '<div class="card"><h2>Your household</h2>' + (rows || '<p class="note">Just you so far.</p>') + '</div>' + msg + form + pend + tvHelp;
+      '<div class="card"><h2>Your household</h2>' + (rows || '<p class="note">Just you so far.</p>') + '</div>' + msg + sendCard + form + pend + tvHelp;
   };
 
   window.peopleBind = function () {
@@ -134,6 +138,22 @@ return '<div class="eyebrow">' + esc(S.hh.name) + '</div><h1>People.</h1><div cl
     if (rs) rs.onchange = () => { $$('#pp_mrow').style.display = rs.value === 'adult' ? 'flex' : 'none'; tnote(); };
     if (ts) ts.onchange = tnote;
     if (rs) tnote();
+    const sms = $$('#pp_sms');
+    if (sms) {
+      const link = () => {
+        const num = ($$('#pp_phone').value || '').replace(/[^0-9+]/g, '');
+        sms.href = 'sms:' + num + '?&body=' + encodeURIComponent(S.ppSend.text);
+      };
+      link();
+      $$('#pp_phone').oninput = link;
+      sms.onclick = link;
+      $$('#pp_copy').onclick = async () => {
+        let ok = false;
+        try { await navigator.clipboard.writeText(S.ppSend.text); ok = true; } catch (e) { const t = $$('#pp_sendtext'); t.focus(); t.select(); try { ok = document.execCommand('copy'); } catch (e2) {} }
+        $$('#pp_copied').textContent = ok ? 'Copied. Paste it into a text or email.' : 'Press and hold the message above, tap Select All, then Copy.';
+      };
+      $$('#pp_done').onclick = () => { S.ppSend = null; S.ppMsg = ''; render(); };
+    }
     const add = $$('#pp_add');
     if (add) add.onclick = async () => {
       const email = $$('#pp_email').value.trim(), name = $$('#pp_name').value.trim(), role = $$('#pp_role').value;
@@ -145,11 +165,12 @@ return '<div class="eyebrow">' + esc(S.hh.name) + '</div><h1>People.</h1><div cl
       const { data, error } = await sb.rpc('invite_member', { h: S.me.household_id, p_email: email, p_name: name, p_role: role, p_money: role === 'adult' && $$('#pp_money').checked });
       add.disabled = false;
       if (error) { alert(error.message); return; }
-      if (data === 'added') S.ppMsg = (name || email) + ' is now in your household.';
+      S.ppSend = null;
+      if (data === 'added') S.ppMsg = (name || email) + ' is now in your household. They already have their own account, so they sign in with their own email and password.';
       else {
         const st = await makeLogin(email, pw), bad = loginMsg(st, name || email);
         if (bad) S.ppMsg = bad;
-        else { const ok = await copyText(inviteText(name, email, pw)); S.ppMsg = (name || email) + ' is added and can sign in now. ' + (ok ? 'The message to send them is copied. Paste it into a text message.' : 'Send them the email and password.'); }
+        else { S.ppMsg = (name || email) + ' is added. Send them the message below so they can sign in.'; S.ppSend = { name: name || email, text: inviteText(name, email, pw) }; }
       }
       await reloadMembers();
       if (isAdultKid) {
@@ -198,7 +219,13 @@ document.querySelectorAll('[data-ppdel]').forEach(b => b.onclick = async () => {
       if (pw.length < 8) { alert('The password needs at least 8 characters.'); return; }
       b.disabled = true;
       const st = await makeLogin('', pw, id);
-      S.ppMsg = (st === 'updated') ? 'Done. ' + who + ' signs in with their email and the password you just typed.' : 'The password could not be set. Please try again.';
+      S.ppSend = null;
+      if (st === 'updated') {
+        S.ppMsg = 'Done. ' + who + ' has a new password. Send them the message below.';
+        if (makeLogin.email) S.ppSend = { name: who, text: inviteText(who, makeLogin.email, pw) };
+      } else if (st === 'signed_in') {
+        S.ppMsg = who + ' has already signed in, so their money is private and only they can change their password. On the sign-in screen they tap Forgot password.';
+      } else S.ppMsg = 'The password could not be set. Please try again.';
       render();
     });
     document.querySelectorAll('[data-ppresend]').forEach(b => b.onclick = async () => {
@@ -208,7 +235,7 @@ document.querySelectorAll('[data-ppdel]').forEach(b => b.onclick = async () => {
       b.disabled = true;
       const st = await makeLogin(b.dataset.ppresend, pw), bad = loginMsg(st, b.dataset.ppname || b.dataset.ppresend);
       if (bad) S.ppMsg = bad;
-      else { const ok = await copyText(inviteText(b.dataset.ppname, b.dataset.ppresend, pw)); S.ppMsg = 'Done. ' + (b.dataset.ppname || b.dataset.ppresend) + ' can sign in now. ' + (ok ? 'The message to send them is copied. Paste it into a text message.' : 'Send them the email and password.'); }
+      else { S.ppMsg = 'Done. Send ' + (b.dataset.ppname || b.dataset.ppresend) + ' the message below so they can sign in.'; S.ppSend = { name: b.dataset.ppname || b.dataset.ppresend, text: inviteText(b.dataset.ppname, b.dataset.ppresend, pw) }; }
       render();
     });
     document.querySelectorAll('[data-ppcancel]').forEach(b => b.onclick = async () => {
