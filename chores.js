@@ -205,12 +205,46 @@
       img.src = url;
     });
   }
-  function sendPhoto(t) {
-    const i = document.createElement('input'); i.type = 'file'; i.accept = 'image/*'; i.capture = 'environment';
+  // Pick a picture from the device (also opens the phone camera where the browser offers it).
+  function pickPhoto(t) {
+    const i = document.createElement('input'); i.type = 'file'; i.accept = 'image/*'; i.setAttribute('capture', 'environment');
     i.style.cssText = 'position:fixed;left:-9999px;top:0;opacity:0'; document.body.appendChild(i);
-    i.addEventListener('change', async () => {
-      const f = i.files && i.files[0]; setTimeout(() => { try { i.remove(); } catch (e) { } }, 60000);
-      if (!f) return;
+    i.addEventListener('change', () => { const f = i.files && i.files[0]; setTimeout(() => { try { i.remove(); } catch (e) { } }, 60000); if (f) uploadPhoto(t, f); });
+    i.click();
+  }
+  // Take the picture inside the app, so it works on computers with a camera and on phones.
+  async function sendPhoto(t) {
+    if (!(navigator.mediaDevices && navigator.mediaDevices.getUserMedia)) { pickPhoto(t); return; }
+    let stream = null;
+    const stop = () => { if (stream) { stream.getTracks().forEach(k => k.stop()); stream = null; } };
+    const close = () => { stop(); const x = document.getElementById('ch_ov'); if (x) x.remove(); };
+    const o = overlay('<h2 style="margin-top:0">Take your photo</h2><p class="note" id="ch_cammsg">Starting the camera.</p>' +
+      '<video id="ch_cam" autoplay playsinline muted style="width:100%;max-height:60vh;background:#000;border-radius:10px;display:none"></video>' +
+      '<div style="margin-top:12px;display:flex;gap:10px;flex-wrap:wrap"><button class="btn" id="ch_snap" disabled>Take photo</button><button class="btn ghost" id="ch_pick">Choose a photo instead</button></div>');
+    document.getElementById('ch_x').onclick = close;
+    o.onclick = e => { if (e.target === o) close(); };
+    document.getElementById('ch_pick').onclick = () => { close(); pickPhoto(t); };
+    try {
+      stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: { ideal: 'environment' }, width: { ideal: 1920 }, height: { ideal: 1080 } }, audio: false });
+    } catch (e) {
+      const m = document.getElementById('ch_cammsg');
+      if (m) m.textContent = (e && e.name === 'NotAllowedError') ? 'The camera is blocked for this site. Allow the camera in your browser settings, or choose a photo instead.' : 'No camera was found on this device. Choose a photo instead.';
+      return;
+    }
+    const v = document.getElementById('ch_cam');
+    if (!v) { stop(); return; }
+    v.srcObject = stream; v.style.display = 'block';
+    try { await v.play(); } catch (e) { }
+    const m = document.getElementById('ch_cammsg'); if (m) m.textContent = 'Point the camera at the finished task, then tap Take photo.';
+    const snap = document.getElementById('ch_snap'); snap.disabled = false;
+    snap.onclick = () => {
+      const c = document.createElement('canvas'); c.width = v.videoWidth || 1280; c.height = v.videoHeight || 720;
+      c.getContext('2d').drawImage(v, 0, 0, c.width, c.height);
+      stop();
+      c.toBlob(b => { if (b) uploadPhoto(t, b); else overlay('<h2 style="margin-top:0">That did not work</h2><p>The photo could not be taken. Try again.</p>'); }, 'image/jpeg', 0.9);
+    };
+  }
+  async function uploadPhoto(t, f) {
       overlay('<h2 style="margin-top:0">Sending your photo</h2><p>One moment.</p>');
       try {
         const blob = await shrink(f);
@@ -224,8 +258,6 @@
         const o = document.getElementById('ch_ov'); if (o) o.remove();
         await loadTasks(); render();
       } catch (e) { overlay('<h2 style="margin-top:0">That did not work</h2><p>' + esc(e.message) + '</p>'); }
-    });
-    i.click();
   }
   async function approve(t) {
     const { error } = await sb.from('tasks').update({ status: 'done', approved_at: new Date().toISOString(), approved_by: S.user.id, redo_note: null }).eq('id', t.id);
