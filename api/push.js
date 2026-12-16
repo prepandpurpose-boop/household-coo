@@ -108,6 +108,19 @@ async function cron() {
   return { checked: tasks.length, sent };
 }
 
+// A parent asks how many phones each person in the household has reminders turned on for.
+async function status(user) {
+  const mine = await get('household_members?select=household_id,role&user_id=eq.' + user.id);
+  const me = mine.find(m => m.role === 'owner' || m.role === 'adult');
+  if (!me) return { error: 'Only parents can see this.' };
+  const members = await get('household_members?select=user_id&household_id=eq.' + me.household_id);
+  const ids = members.map(m => m.user_id).filter(Boolean);
+  const counts = {};
+  ids.forEach(id => { counts[id] = 0; });
+  if (ids.length) (await get('push_subscriptions?select=user_id&user_id=in.(' + ids.join(',') + ')')).forEach(s => { counts[s.user_id] = (counts[s.user_id] || 0) + 1; });
+  return { counts };
+}
+
 async function notify(user, body) {
   const id = String(body.task_id || '');
   if (!UUID.test(id)) return { error: 'Pick a task.' };
@@ -135,8 +148,8 @@ async function notify(user, body) {
 module.exports = async (req, res) => {
   if (req.method !== 'POST') return res.status(405).json({ error: 'POST only' });
   try {
-    if (!ready()) return res.status(500).json({ error: 'Reminders are not set up yet.' });
     const body = req.body || {};
+    if (body.mode !== 'status' && !ready()) return res.status(500).json({ error: 'Reminders are not set up yet.' });
     if (body.mode === 'cron') {
       if (!process.env.CRON_SECRET || req.headers['x-cron-secret'] !== process.env.CRON_SECRET) return res.status(401).json({ error: 'No.' });
       return res.status(200).json(await cron());
@@ -145,7 +158,7 @@ module.exports = async (req, res) => {
     if (!token) return res.status(401).json({ error: 'Please sign in.' });
     const who = await fetch(SUPABASE_URL + '/auth/v1/user', { headers: { apikey: SUPABASE_PUBLISHABLE, Authorization: 'Bearer ' + token } });
     if (!who.ok) return res.status(401).json({ error: 'Please sign in again.' });
-    const out = await notify(await who.json(), body);
+    const out = body.mode === 'status' ? await status(await who.json()) : await notify(await who.json(), body);
     return res.status(out.error ? 400 : 200).json(out);
   } catch (e) {
     console.log('push error', e && e.message);
