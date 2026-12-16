@@ -94,9 +94,9 @@
       const id = m.user_id, me = id === S.user.id, owner = m.role === 'owner';
       const name = esc(nm(id)) + (me ? ' (you)' : '');
       if (owner || me) {
-        return '<div class="row"><div style="flex:1"><div style="font-weight:600">' + name + '</div><div class="note">' + (isAdultRec(m) ? 'Adult household member · private money' : ROLE[m.role]) + (m.can_see_money ? ' · sees money' : '') + '</div></div></div>';
+        return '<div class="row"><div style="flex:1"><div style="font-weight:600">' + name + '</div><div class="note">' + (isAdultRec(m) ? 'Adult household member · private money' : ROLE[m.role]) + (m.can_see_money ? ' · sees money' : '') + '</div><div class="note" data-pppush="' + id + '">Phone reminders: checking.</div></div></div>';
       }
-      return '<div class="card" style="margin:10px 0;padding:14px"><div style="display:flex;justify-content:space-between;gap:10px;align-items:center;flex-wrap:wrap"><div style="font-weight:600">' + name + '</div>' +
+      return '<div class="card" style="margin:10px 0;padding:14px"><div style="display:flex;justify-content:space-between;gap:10px;align-items:center;flex-wrap:wrap"><div><div style="font-weight:600">' + name + '</div><div class="note" data-pppush="' + id + '">Phone reminders: checking.</div></div>' +
         '<span>' + (m.role !== 'owner' ? '<button class="btn ghost" style="min-height:32px;padding:0 12px;margin-right:8px" data-ppmail="' + id + '">Email sign-in link</button><button class="btn ghost" style="min-height:32px;padding:0 12px;margin-right:8px" data-ppsetpw="' + id + '">Set password</button>' : '') + '<button class="btn ghost" style="min-height:32px;padding:0 12px" data-ppdel="' + id + '">Remove</button></span></div>' +
         '<label for="r_' + id + '">Role</label><select id="r_' + id + '" data-pprole="' + id + '">' + roleOpts(m.role) + '</select>' +
         (m.role === 'kid' ? '<label for="t_' + id + '">Type</label><select id="t_' + id + '" data-pptype="' + id + '"><option value="adult"' + (isAdultRec(m) ? ' selected' : '') + '>Adult</option><option value="child"' + (isAdultRec(m) ? '' : ' selected') + '>Child, 13 and under</option></select>' : '') +
@@ -144,6 +144,22 @@ return '<div class="eyebrow">' + esc(S.hh.name) + '</div><h1>People.</h1><div cl
   window.peopleBind = function () {
     if (S.page !== 'people' || !S.invites) return;
     const $$ = s => document.querySelector(s);
+    // Show whether each person has phone reminders turned on.
+    (async () => {
+      const spots = document.querySelectorAll('[data-pppush]'); if (!spots.length) return;
+      let counts = null;
+      try {
+        const { data: { session } } = await sb.auth.getSession();
+        const r = await fetch('/api/push', { method: 'POST', headers: { 'content-type': 'application/json', Authorization: 'Bearer ' + (session ? session.access_token : '') }, body: JSON.stringify({ mode: 'status' }) });
+        const j = await r.json(); if (r.ok && j.counts) counts = j.counts;
+      } catch (e) { }
+      spots.forEach(el => {
+        if (!counts) { el.textContent = 'Phone reminders: could not check right now.'; return; }
+        const n = counts[el.dataset.pppush] || 0;
+        el.textContent = n ? 'Phone reminders: on (' + n + ' phone' + (n > 1 ? 's' : '') + ')' : 'Phone reminders: off. Turn them on from Tasks on ' + (el.dataset.pppush === S.user.id ? 'your' : 'their') + ' phone.';
+        el.style.color = n ? '#2f8f4e' : 'var(--red)';
+      });
+    })();
     const rs = $$('#pp_role');
     const ts = $$('#pp_type'), tnote = () => {
       const kid = rs.value === 'kid';
