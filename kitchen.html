@@ -1939,6 +1939,8 @@ PROTEIN STOCK RULE — MANDATORY: Each protein below shows how many bags are in 
 PROTEINS AVAILABLE:
 ${allProteins.length>0?allProteins.join('\n'):`NONE STOCKED — build the meal anyway and flag on grocery list`}
 
+STORAGE FORM RULE — MANDATORY: Use every support ONLY in the form it is listed under below. The Frozen line = pre-cooked frozen bags. The Canned line = cans. The Dry line = DRY and UNCOOKED. An item that appears only on the Dry line is NOT in the freezer and is NOT cooked: the pull list must say dry with the dry amount, and the steps must include cooking it from dry with the full time (dry beans need soaking or pressure cooking before they go in the dish). Never write frozen, pre-cooked, already cooked or bags for an item that is not on the Frozen line. Never write canned for an item that is not on the Canned line.
+
 SUPPORTS:
 Frozen: ${frozenSupList.length>0?frozenSupList.join(' | '):'None'}
 Canned: ${cannedList.length>0?cannedList.join(' | '):'None'}
