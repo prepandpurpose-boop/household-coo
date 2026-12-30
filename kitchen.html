@@ -1103,7 +1103,7 @@ function updateBadges(){
 function rDashboard(){
   const basesStocked=A.bases.filter(b=>hasAny(b)).length;
   const supportsStocked=A.supports.filter(s=>hasAny(s)).length;
-  const emergencyCount=A.emergency.reduce((s,m)=>s+m.qty,0);
+  const emergencyCount=A.emergency.reduce((s,m)=>s+(m.todo?0:m.qty),0);
   const grocNeeded=A.grocery.filter(g=>!g.done).length;
   const todayKey=dateKey(new Date());
   const todayMeals=A.calendarByDate[todayKey]||{};
@@ -1314,7 +1314,7 @@ function rCannedDry(){
 
 function rEmergency(){
   const MAGIC=6;
-  const total=A.emergency.reduce((s,m)=>s+m.qty,0);
+  const total=A.emergency.reduce((s,m)=>s+(m.todo?0:m.qty),0);
   const needed=Math.max(0,MAGIC-total);
   const pct=Math.min(100,Math.round((total/MAGIC)*100));
   const color=total>=MAGIC?'#2e7d32':total>=4?'#f57f17':'#c62828';
@@ -1344,6 +1344,7 @@ function rEmergency(){
         <td>
           <div style="font-weight:600">${meal.name}</div>
           ${i===0?`<span class="badge badge-red" style="font-size:10px">Pull First</span>`:''}
+                ${meal.todo?`<div style="margin-top:4px"><span class="badge badge-red" style="font-size:10px">Still needs to be cooked</span> <button class="btn btn-sm btn-outline" onclick="markEmergencyCooked('${meal.id}')">✅ Mark cooked</button></div>`:`<div style="margin-top:4px"><span class="badge" style="font-size:10px;background:#e8f5e9;color:#2e7d32">Cooked — in the freezer</span></div>`}
           <div style="display:flex;gap:6px;margin-top:6px;flex-wrap:wrap">
             ${hasRecipe?`
             <button class="btn btn-sm btn-outline" onclick="viewEmergencyRecipe('${meal.id}')">📋 Recipe</button>
@@ -1479,7 +1480,7 @@ function rBuilderForm(){
   const zeroBases=A.bases.filter(b=>(b.frozen||0)===0);
   const availSupports=A.supports.filter(s=>hasAny(s));
   const freshItems=getPantryFlat().filter(p=>p.fresh&&p.have&&p.qty>0);
-  const emergencyCount=A.emergency.reduce((s,m)=>s+m.qty,0);
+  const emergencyCount=A.emergency.reduce((s,m)=>s+(m.todo?0:m.qty),0);
   const selectedProteins=A.weekProteins||[];
 
   // Clean protein selector — frozen chips only
@@ -1889,6 +1890,7 @@ Scan your pull list. If ANY item says "Already cooked — heat gently" or "lbs c
 
 DISH TITLE ACCURACY — FINAL CHECK BEFORE WRITING TITLE:
 The title you write MUST match the actual protein form in the pull list.
+- The title may ONLY name foods that are actually in the pull list and used in the steps. Never name a dish this recipe does not make. Never use "-Style", "inspired" or "deconstructed" naming: no "Stuffed Pepper-Style" when no peppers are being stuffed, no "Enchilada-Style" without tortillas and enchilada sauce. Name the dish for exactly what it is.
 - Pull list shows "Ground Pork" or "Ground Beef" → title CANNOT say Chops, Steak, Tenderloin, Breast, Roast, or any whole-cut name. Use: Skillet, Pasta, Casserole, Bowl, Soup, Bake, Tacos, Stuffed.
 - Pull list shows "Shredded Chicken/Pork" → title CANNOT say Breast, Thighs, Chops. Use: Pulled, Shredded, Tacos, Bowl, Enchiladas.
 - Pull list shows "Diced Chicken/Beef" → title CAN say Chicken or Beef but not a specific cut name unless that cut was the raw ingredient.
@@ -1923,7 +1925,7 @@ ${mealType!=='Breakfast'?`LAST MEAL BUILT: "${A.lastBuiltMeal||'none'}" — buil
 RECENT MEALS (do not build any of these again, or a close variation of them, and do not reuse the same format + sauce base): ${(A.recentMeals||[]).length?(A.recentMeals||[]).map(m=>'"'+m.t+'" ('+(m.f||'any')+')').join(', '):'none yet'}.
 VARIETY WITHIN A CUISINE: every cuisine has many different dishes. Within "${flavor||'Surprise Me'}" rotate across at least 8 genuinely different dishes over time (different format, different sauce or seasoning base, different cooking method, different starch). Italian is not only pasta with red sauce; Mexican is not only tacos; Southern is not only smothered chicken; Asian-Style is not only stir fry. Pick the dish in that cuisine that is furthest from the recent meals above.`:''}
 ${A.lastBuiltProtein&&mealType!=='Breakfast'?`LAST PROTEIN USED: "${A.lastBuiltProtein}" — use a DIFFERENT protein this time. Rotate.`:''}
-${buildEmergency?'EMERGENCY MEAL MODE: ON — dinner only, double batch, gallon bags or freezer containers, complete meal, reheats perfectly':''}
+${buildEmergency?'EMERGENCY MEAL MODE: ON — dinner only, double batch, gallon bags or freezer containers, complete meal, reheats perfectly\nEMERGENCY INVENTORY FIRST — MANDATORY, OVERRIDES EVERYTHING ELSE IN EMERGENCY MODE: Build this emergency meal from what is ALREADY ON HAND in the lists below (proteins, frozen, canned and dry supports, fresh items, kitchen staples, home canned, fridge, pantry). Choose the dish BECAUSE the inventory can make it. Do not choose a dish that needs cheese, tortillas, pasta, cream, broth, sauce or anything else that is not in the lists with a quantity. If an ingredient is not on hand, leave it out or swap it for something that is on hand. The YOU NEED TO BUY list and groceryFlags must be EMPTY whenever a complete dinner (protein + starch + vegetable) can be made from inventory. Only when inventory truly cannot make a complete dinner may you ask for a purchase, and then the fewest items possible.\nEMERGENCY VARIETY — MANDATORY: Emergency meals must not all be the same kind of dish. Do not repeat any dish in RECENT MEALS or the LAST MEAL BUILT, and do not reuse their format or sauce base. Rotate the format from build to build (skillet, casserole or bake, pasta bake, rice dish, beans and rice, filling for sandwiches) but ONLY formats the inventory can make without a store trip. When more than one protein is in stock, rotate through them.\nEMERGENCY DIRECTION: If the user selected a protein, picked a Flavor other than Surprise Me, or set an anchor, follow that direction exactly and vary the dish inside it.\nEMERGENCY SHOPPING: Only if something truly has to be bought (see INVENTORY FIRST), it must be in season and typically the cheapest option in '+new Date().toLocaleString('en-US',{month:'long'})+'. Never call for out-of-season produce.':''}
 ${kidFriendly?'KID FRIENDLY MODE: ON — mild flavors, nut-free, kid-friendly formats for all meal types, kid portions':''}
 ${mealType==='Lunch'&&!grabAndGo?'LUNCH = GRAB AND GO — 3 steps max, no scratch cooking, always include PACK IT note in tip':''}
 ${dietaryGoals.length>0?`DIETARY GOALS: ${dietaryGoals.join(', ')} — hit these targets, do not just gesture at them`:''}
@@ -1931,6 +1933,8 @@ Flavor: ${flavor}
 Servings: ${servings}
 ${anchor?`ANCHOR OVERRIDE — MANDATORY: Build this specific meal: "${anchor}". This overrides all other dish selection logic. If ingredients for this dish are not in inventory, flag them on groceryFlags. Do not build a different dish.`:''}
 Dietary restrictions: ${A.dietary.length>0?A.dietary.join(', '):'none'}
+
+PROTEIN STOCK RULE — MANDATORY: Each protein below shows how many bags are in stock. Never build a meal that needs more bags of a protein than are in stock. A protein with only 1 bag cannot carry a meal that needs 2 or more bags, and can never carry an emergency double batch. Unless the user selected a protein, choose the protein with the MOST bags in stock, and do not use the same low-stock protein meal after meal. If no single protein has enough bags, combine two proteins that are in stock.
 
 PROTEINS AVAILABLE:
 ${allProteins.length>0?allProteins.join('\n'):`NONE STOCKED — build the meal anyway and flag on grocery list`}
@@ -2623,7 +2627,14 @@ function deductInventory(pull){
         // Also match "Roasted Peppers & Onions" → "roasted peppers"
         (sn.includes('&')&&pName.includes(sn.split('&')[0].trim()));
     });
-    const item=base||support;
+    // Second chance: match by the words in the name, so "Frozen Diced Onions" finds "Onions (diced)" and "Canned Corn" finds "Corn"
+        const normT=s=>s.toLowerCase().replace(/[()&,]/g,' ').split(/\s+/).filter(w=>w&&!['frozen','canned','dry','dried','fresh','cooked','home','jarred','bag','bags','can','cans'].includes(w)).map(w=>w.replace(/s$/,''));
+        let support2=null;
+        if(!base&&!support&&isStorageRef){
+          const pt=normT(pName);let best=0;
+          A.supports.forEach(s=>{const st=normT(s.name||'');if(st.length&&st.every(w=>pt.includes(w))&&st.length>best){best=st.length;support2=s;}});
+        }
+        const item=base||support||support2;
     if(item){
       const num=parseInt(p.qty)||1;
       const deduct=Math.max(1,num);
@@ -2691,7 +2702,8 @@ function logEmergencyMeal(){
     name:A.recipe.title,
     dateMade:dateVal,
     qty,
-    recipe:{...A.recipe} // Save full recipe for later viewing
+    todo:true, // still needs to be cooked until she marks it cooked
+        recipe:{...A.recipe} // Save full recipe for later viewing
   });
 
   // Always add to emergencyCookList — even if fully stocked, need assembly reminder
@@ -2751,15 +2763,41 @@ function logEmergencyMeal(){
   }
   A.emergencyCookList=eCookList;
 
+      // Items this meal needs from the store go on the grocery list
+      const eBuy=[];
+      (savedRecipe.groceryFlags||[]).forEach(f=>{if(f&&f.name)eBuy.push({name:f.name,qty:f.qty,urgency:f.urgency||'out',reason:f.reason});});
+      (savedRecipe.pull||[]).forEach(p=>{
+        if(!p||!p.item)return;
+        if(!/not in your inventory|buy this|will need to purchase|buy at the store/i.test(p.prepNote||''))return;
+        if(!eBuy.find(b=>(b.name||'').toLowerCase()===p.item.toLowerCase()))eBuy.push({name:p.item,qty:p.qty,urgency:'out'});
+      });
+      if(!A.grocery)A.grocery=[];
+      let eBuyAdded=0;
+      eBuy.forEach(b=>{
+        if(!A.grocery.find(g=>g.name===b.name&&g.scheduledDate===dateVal)){
+          A.grocery.push({id:Date.now()+Math.random()*1000|0,name:b.name,urgency:b.urgency,qty:b.qty,reason:b.reason||('For emergency meal: '+savedRecipe.title),done:false,scheduledDate:dateVal});
+          eBuyAdded++;
+        }
+      });
+
   save();
   A.recipe=null;
   A.buildEmergency=false;
   A.invTab='emergency';
   showPage('inventory');
-  alert('✅ Emergency meals logged! Inventory deducted for 2 batches.');
+  alert('✅ Emergency meals saved as still needs to be cooked. Inventory deducted for 2 batches. Mark them cooked on the Emergency tab once they are in the freezer.'+(eBuyAdded>0?' '+eBuyAdded+' item'+(eBuyAdded===1?'':'s')+' to buy added to your grocery list.':''));
 }
 
-function placeOnCal(){
+function markEmergencyCooked(id){
+      const meal=A.emergency.find(m=>String(m.id)===String(id));if(!meal)return;
+      meal.todo=false;
+      meal.dateMade=dateKey(new Date());
+      save();
+      A.invTab='emergency';
+      showPage('inventory');
+    }
+
+    function placeOnCal(){
   const dateVal=document.getElementById('cal-date')?.value;
   const slot=document.getElementById('cal-slot')?.value;
   if(!dateVal){alert('Please pick a date first.');return;}
@@ -3911,7 +3949,14 @@ function restoreInventoryFromPull(pull){
       return pName===sn||pName.startsWith(sn)||sn.startsWith(pName)||
         (sn.includes('&')&&pName.includes(sn.split('&')[0].trim()));
     });
-    const item=base||support;
+    // Second chance: match by the words in the name, so "Frozen Diced Onions" finds "Onions (diced)" and "Canned Corn" finds "Corn"
+        const normT=s=>s.toLowerCase().replace(/[()&,]/g,' ').split(/\s+/).filter(w=>w&&!['frozen','canned','dry','dried','fresh','cooked','home','jarred','bag','bags','can','cans'].includes(w)).map(w=>w.replace(/s$/,''));
+        let support2=null;
+        if(!base&&!support&&isStorageRef){
+          const pt=normT(pName);let best=0;
+          A.supports.forEach(s=>{const st=normT(s.name||'');if(st.length&&st.every(w=>pt.includes(w))&&st.length>best){best=st.length;support2=s;}});
+        }
+        const item=base||support||support2;
     if(item){
       const num=parseInt(p.qty)||1;const restore=Math.max(1,num);
       if(item.storageTypes?.includes('frozen'))item.frozen=Math.min((item.frozen||0)+restore,99);
