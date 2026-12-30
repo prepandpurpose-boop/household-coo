@@ -16,21 +16,33 @@ module.exports = async (req, res) => {
     const { systemPrompt, userPrompt } = req.body || {};
     if (!userPrompt) return res.status(400).json({ error: 'Missing prompt.' });
 
-    const r = await fetch('https://api.anthropic.com/v1/messages', {
+    const base = {
+      model: process.env.ANTHROPIC_MODEL || 'claude-sonnet-5-5',
+      max_tokens: 8000,
+      system: systemPrompt || '',
+      messages: [{ role: 'user', content: userPrompt }]
+    };
+    // Fast mode: write the meal without long up-front thinking, so it comes back well inside the 60 second limit.
+    const fast = Object.assign({}, base, { thinking: { type: 'between_tools' }, output_config: { effort: 'low' } });
+    const call = (body) => fetch('https://api.anthropic.com/v1/messages', {
       method: 'POST',
       headers: {
         'content-type': 'application/json',
         'x-api-key': process.env.ANTHROPIC_API_KEY,
         'anthropic-version': '2023-06-01'
       },
-      body: JSON.stringify({
-        model: process.env.ANTHROPIC_MODEL || 'claude-sonnet-5-5',
-        max_tokens: 8000,
-        system: systemPrompt || '',
-        messages: [{ role: 'user', content: userPrompt }]
-      })
+      body: JSON.stringify(body)
     });
-    const data = await r.json();
+    const started = Date.now();
+    let r = await call(fast);
+    let data = await r.json();
+    if (r.status === 400) {
+      // The model did not accept fast mode: build the normal way so meals still come back.
+      console.log('fast mode rejected', JSON.stringify(data).slice(0, 300));
+      r = await call(base);
+      data = await r.json();
+    }
+    console.log('anthropic took ms', Date.now() - started);
     if (!r.ok) {
       console.log('anthropic error', r.status, JSON.stringify(data).slice(0, 300));
       return res.status(r.status).json(data);
