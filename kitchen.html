@@ -471,11 +471,11 @@ const DEF_SUPPORTS=[
   {id:21,name:'Brown Rice',icon:'🍚',frozen:0,canned:0,dry:0,storageTypes:['frozen','dry'],dryUnit:'lbs'},
   {id:53,name:'Grits',icon:'🌽',frozen:0,canned:0,dry:0,storageTypes:['frozen','dry'],dryUnit:'lbs'},
   {id:54,name:'Quinoa',icon:'🌾',frozen:0,canned:0,dry:0,storageTypes:['frozen','dry'],dryUnit:'lbs'},
-  {id:60,name:'Spaghetti',icon:'🍝',frozen:0,dry:0,storageTypes:['dry'],dryUnit:'boxes'},
-  {id:61,name:'Rotini',icon:'🍝',frozen:0,dry:0,storageTypes:['dry'],dryUnit:'boxes'},
-  {id:62,name:'Penne',icon:'🍝',frozen:0,dry:0,storageTypes:['dry'],dryUnit:'boxes'},
-  {id:63,name:'Macaroni',icon:'🍝',frozen:0,dry:0,storageTypes:['dry'],dryUnit:'boxes'},
-  {id:64,name:'Egg Noodles',icon:'🍝',frozen:0,dry:0,storageTypes:['dry'],dryUnit:'boxes'},
+  {id:60,name:'Spaghetti',icon:'🍝',frozen:0,dry:0,storageTypes:['frozen','dry'],dryUnit:'boxes'},
+  {id:61,name:'Rotini',icon:'🍝',frozen:0,dry:0,storageTypes:['frozen','dry'],dryUnit:'boxes'},
+  {id:62,name:'Penne',icon:'🍝',frozen:0,dry:0,storageTypes:['frozen','dry'],dryUnit:'boxes'},
+  {id:63,name:'Macaroni',icon:'🍝',frozen:0,dry:0,storageTypes:['frozen','dry'],dryUnit:'boxes'},
+  {id:64,name:'Egg Noodles',icon:'🍝',frozen:0,dry:0,storageTypes:['frozen','dry'],dryUnit:'boxes'},
   {id:22,name:'Black Beans',icon:'🫘',frozen:0,canned:0,dry:0,storageTypes:['frozen','canned','dry'],dryUnit:'lbs'},
   {id:23,name:'Pinto Beans',icon:'🫘',frozen:0,canned:0,dry:0,storageTypes:['frozen','canned','dry'],dryUnit:'lbs'},
   {id:24,name:'Kidney Beans',icon:'🫘',frozen:0,canned:0,dry:0,storageTypes:['frozen','canned','dry'],dryUnit:'lbs'},
@@ -760,6 +760,12 @@ function save(){
 }
 
 // Merge saved data with defaults — keeps user quantities, adds any new default items
+// Cooked pasta can be bagged and frozen like any other support (3 cups a bag)
+function ensurePastaFrozen(){
+  (A.supports||[]).forEach(s=>{
+    if(/^(spaghetti|rotini|penne|macaroni|egg noodles)$/i.test(s.name||'')&&Array.isArray(s.storageTypes)&&!s.storageTypes.includes('frozen')){s.storageTypes.unshift('frozen');if(s.frozen==null)s.frozen=0;}
+  });
+}
 function mergeWithDefaults(saved,defaults){
   if(!saved||!saved.length)return JSON.parse(JSON.stringify(defaults));
   const merged=JSON.parse(JSON.stringify(saved));
@@ -807,7 +813,7 @@ async function loadUserData(email){
 
   if(source){
     A.bases=mergeWithDefaults(source.bases,DEF_BASES);
-    A.supports=mergeWithDefaults(source.supports,DEF_SUPPORTS);
+    A.supports=mergeWithDefaults(source.supports,DEF_SUPPORTS);ensurePastaFrozen();
     A.pantry=mergePantryWithDefaults(source.pantry,DEF_PANTRY);
     if(A.pantry.fridge)A.pantry.fridge=A.pantry.fridge.filter(i=>i.name.toLowerCase()!=='eggs'&&i.name.toLowerCase()!=='egg');
     A.emergency=source.emergency||[];
@@ -848,7 +854,7 @@ async function loadUserData(email){
     try{
       const d=JSON.parse(local);
       A.bases=mergeWithDefaults(d.bases,DEF_BASES);
-      A.supports=mergeWithDefaults(d.supports,DEF_SUPPORTS);
+      A.supports=mergeWithDefaults(d.supports,DEF_SUPPORTS);ensurePastaFrozen();
       A.pantry=mergePantryWithDefaults(d.pantry,DEF_PANTRY);
       if(A.pantry.fridge)A.pantry.fridge=A.pantry.fridge.filter(i=>i.name.toLowerCase()!=='eggs'&&i.name.toLowerCase()!=='egg');
       A.emergency=d.emergency||[];
@@ -1476,6 +1482,7 @@ function rStretchingIt(){
 
 // ─── PROTEIN SELECTOR ─────────────────────────────────────────────────────────
 function rBuilderForm(){
+  A.buildEmergency=false; // one builder: emergency is chosen when the meal is saved
   const frozenBases=A.bases.filter(b=>(b.frozen||0)>0);
   const zeroBases=A.bases.filter(b=>(b.frozen||0)===0);
   const availSupports=A.supports.filter(s=>hasAny(s));
@@ -1550,8 +1557,8 @@ function rBuilderForm(){
           <div class="tog ${A.includeSoups?'on':''}" onclick="toggleBuilderOption('includeSoups')"><div class="tog-th"></div></div>
         </div>
         <div class="mode-row">
-          <div><div style="font-size:14px;font-weight:600">🚨 Emergency Meal Mode</div><div style="font-size:12px;color:var(--text-muted)">${A.buildEmergency?'Building for gallon bags — double batch, freezer ready':'Toggle on to build an emergency meal'}</div></div>
-          <div class="tog ${A.buildEmergency?'on':''}" onclick="toggleBuilderOption('buildEmergency')"><div class="tog-th"></div></div>
+          <div><div style="font-size:14px;font-weight:600">❄️ This dinner needs to freeze well</div><div style="font-size:12px;color:var(--text-muted)">${A.freezeWell?'ON — a simple dinner that freezes and reheats well. Log it as an emergency meal when it is built.':'Turn on for a dinner you plan to freeze, like an emergency meal'}</div></div>
+          <div class="tog ${A.freezeWell?'on':''}" onclick="toggleBuilderOption('freezeWell')"><div class="tog-th"></div></div>
         </div>
         <div style="margin-top:14px">
           <button class="btn btn-primary btn-lg btn-full" onclick="generateRecipe()">🍳 Build My Meal</button>
@@ -1598,7 +1605,9 @@ async function generateRecipe(){
   const servings=document.getElementById('sv')?.value||'4';
   const anchor=document.getElementById('anchor')?.value?.trim()||'';
   const kidFriendly=A.kidFriendly||false;
-  const buildEmergency=A.buildEmergency||false;
+  A.buildEmergency=false;
+  const buildEmergency=false;
+  const freezeWell=A.freezeWell||false;
   const grabAndGo=A.grabAndGo||false;
   const pantryMode=A.pantryMode||false;
   const includeSoups=A.includeSoups!==false;
@@ -1823,6 +1832,22 @@ INGREDIENT COMMON SENSE: Never put fruit on savory dishes unless a known classic
 SEASONAL PRODUCE IN DINNER: Actively build seasonal produce into dinner dishes. If abundant produce is listed in the seasonal guide, include it in the vegetable component of dinner — corn in summer dishes, butternut squash in fall, sweet potatoes in winter, asparagus in spring. The meal should feel like the season.
 BAKING SCALE: For baked items, leaveners and salt scale ~1.4x on a double batch, not 2x. Flour, sugar, butter, eggs scale normally.
 
+INVENTORY FIRST, BUT NEVER A STRANGE DISH — MANDATORY:
+- Start from what is on hand and use as much of it as fits the dish.
+- Then build a real dish people know and want to eat, with the right taste and texture. Taste and texture come before saving a store trip.
+- Never leave out or swap an ingredient the dish needs just to avoid the store, and never force an on-hand item into a dish where it does not belong.
+- When a good dish needs something that is not on hand, keep the dish and put that item on groceryFlags. Among good dishes, prefer the one that needs the fewest store items.
+
+COOKED PASTA ON HAND: Pasta on the Frozen line (macaroni, spaghetti, rotini, penne, egg noodles) is ALREADY COOKED and bagged, 3 cups a bag. Use it before any dry pasta, in any pasta dish where that shape works, and stir it in at the end to heat through. Do not call for dry pasta of a different shape when cooked frozen pasta is on hand, unless the dish truly needs that shape (lasagna sheets, for example).
+
+${freezeWell?`FREEZER-FRIENDLY DINNER — THE USER PLANS TO FREEZE THIS DINNER (often as an emergency meal):
+- KEEP IT SIMPLE. This is a plain, filling, family dinner for a hard night, not an elaborate dish. One-dish meals are ideal: a protein, a starch and a vegetable together, for example macaroni and cheese with meat and a vegetable stirred in, a rice and meat skillet, a pasta bake, a casserole, chili or a stew. Few steps, common ingredients.
+- It must freeze and reheat well and fit in GALLON FREEZER BAGS or a 9X13 PAN. No fried or crispy coatings, no fresh salads, no sauces that break when frozen. List any fresh topping as "add after reheating".
+- Build the normal number of servings. Do NOT double it. The app doubles it when the user logs it as an emergency meal.
+- A bake or casserole can be assembled and frozen unbaked. Soups, stews and skillets are cooked, cooled completely, then bagged and frozen flat.
+- The last step says how to pack it: cool completely, pack in a gallon freezer bag or a 9x13 pan, label with the meal name and the date, freeze flat.
+- The tip MUST give REHEAT FROM FROZEN directions (never thaw first): casseroles and bakes covered at 375°F for 75-90 minutes, then uncovered 15-20 minutes; soups, stews and chili in a pot over medium 20-25 minutes; rice or pasta skillets in a covered pot with 2 tbsp water over medium-low 15-20 minutes.`:''}
+
 ${buildEmergency?`EMERGENCY MEAL MODE — THE ENTIRE BATCH GOES TO THE FREEZER:
 - NOTHING IS SERVED TODAY. Zero. The entire cook session produces freezer meals only.
 - Scale to ${A.householdSize*2} servings — double batch every time.
@@ -1934,6 +1959,9 @@ Servings: ${servings}
 ${anchor?`ANCHOR OVERRIDE — MANDATORY: Build this specific meal: "${anchor}". This overrides all other dish selection logic. If ingredients for this dish are not in inventory, flag them on groceryFlags. Do not build a different dish.`:''}
 Dietary restrictions: ${A.dietary.length>0?A.dietary.join(', '):'none'}
 
+${freezeWell?'FREEZER-FRIENDLY DINNER: ON — a simple dinner that freezes and reheats well, gallon bags or a 9x13 pan, normal servings (do not double)':''}
+SUPPORT STOCK RULE — MANDATORY: Every support, fresh item and staple below shows how much is on hand. Never write a pull amount larger than the amount listed. If the dish needs more than is on hand, write the pull amount the dish needs, set prepNote to "You have X on hand. Buy the rest." and put the missing amount on groceryFlags with urgency "out".
+
 PROTEIN STOCK RULE — MANDATORY: Each protein below shows how many bags are in stock. Never build a meal that needs more bags of a protein than are in stock. A protein with only 1 bag cannot carry a meal that needs 2 or more bags, and can never carry an emergency double batch. Unless the user selected a protein, choose the protein with the MOST bags in stock, and do not use the same low-stock protein meal after meal. If no single protein has enough bags, combine two proteins that are in stock.
 
 PROTEINS AVAILABLE:
@@ -2032,7 +2060,8 @@ DO NOT build a dinner or lunch that is only beans, grains, vegetables, or cheese
       // Clean up double spaces
       cleanTitle=cleanTitle.replace(/\s+/g,' ').trim();
     }
-    A.recipe={...recipe,servings:servings,id:Date.now(),title:cleanTitle,description:recipe.description||'',cookTime:recipe.cookTime||'',macros:recipe.macros||{cal:400,protein:35,carbs:30,fat:14},pull:(recipe.pull||[]).map(p=>({...p,qty:cleanQty(p.qty),item:cleanQty(p.item),prepNote:p.prepNote?cleanQty(p.prepNote):p.prepNote})),steps:recipe.steps||[],tip:recipe.tip||''};
+    A.recipe={...recipe,servings:servings,id:Date.now(),title:cleanTitle,description:recipe.description||'',cookTime:recipe.cookTime||'',macros:recipe.macros||{cal:400,protein:35,carbs:30,fat:14},pull:(recipe.pull||[]).map(p=>({...p,qty:cleanQty(p.qty),item:cleanQty(p.item),prepNote:p.prepNote?cleanQty(p.prepNote):p.prepNote})),steps:recipe.steps||[],tip:recipe.tip||'',freezeWell:freezeWell};
+    applyStockCheck(A.recipe);
     // Track last built for variety enforcement
     if(mealType==='Breakfast')A.lastBuiltBreakfast=recipe.title||'';
     else{
@@ -2073,11 +2102,11 @@ function rRecipe(){
   const _basic=/^(salt|black pepper|pepper|water|kosher salt|sea salt)\b/i;
   const _nothing=!(A.supports||[]).some(s=>(s.frozen||0)>0||(s.canned||0)>0||(s.dry||0)>0||(s.each||0)>0)&&!(A.bases||[]).some(b=>(b.frozen||0)>0)&&!Object.values(A.pantry||{}).some(c=>Array.isArray(c)&&c.some(i=>i.have||(i.qty||0)>0));
   const _isBuy=p=>{const n=String(p.item||'').toLowerCase();if(_basic.test(n))return false;return _nothing||_buyRx.test(p.prepNote||'')||_fl.some(f=>n.includes(f)||f.includes(n));};
-  const toBuy=cleanedPull.filter(_isBuy).map(p=>({...p,prepNote:'Not in your inventory yet. Buy this.'}));
+  const toBuy=cleanedPull.filter(_isBuy).map(p=>({...p,prepNote:p.short?p.prepNote:'Not in your inventory yet. Buy this.'}));
   const _rest=cleanedPull.filter(p=>!_isBuy(p));
   const fromStock=_rest.filter(p=>stockKeywords.some(k=>p.qty&&p.qty.toLowerCase().includes(k)));
   const fromKitchen=_rest.filter(p=>!stockKeywords.some(k=>p.qty&&p.qty.toLowerCase().includes(k)));
-  const isEmergency=A.buildEmergency;
+  const isEmergency=false; // emergency is chosen below, when the meal is saved
 
   return`<div style="max-width:720px">
     <div class="card" style="margin-bottom:16px;overflow:hidden">
@@ -2085,6 +2114,7 @@ function rRecipe(){
         <div style="display:flex;align-items:center;gap:8px;margin-bottom:10px;flex-wrap:wrap">
           <span style="background:rgba(255,255,255,.2);color:#fff;padding:3px 10px;border-radius:20px;font-size:11px;font-weight:700">${isEmergency?'🚨 Emergency Meal':'✅ Your Meal'}</span>
           <span style="background:rgba(255,255,255,.15);color:rgba(255,255,255,.9);padding:3px 10px;border-radius:20px;font-size:11px;font-weight:600">👥 Serves ${r.servings||'4'}</span>
+          ${r.freezeWell?`<span style="background:rgba(255,255,255,.15);color:rgba(255,255,255,.9);padding:3px 10px;border-radius:20px;font-size:11px;font-weight:600">❄️ Freezes well</span>`:''}
           ${r.servings&&+r.servings<=2?`<span style="background:rgba(255,200,0,.2);color:#ffe082;padding:3px 10px;border-radius:20px;font-size:11px;font-weight:600">Small batch — adjust servings if needed</span>`:''}
         </div>
         <div class="recipe-title-text">${r.title}</div>
@@ -2141,12 +2171,12 @@ function rRecipe(){
       <div class="conflict-msg" id="conflict-msg"></div>
       <button class="btn btn-primary btn-full btn-lg" style="margin-bottom:8px" onclick="placeOnCal()">📅 Add to Calendar & Deduct Inventory</button>
       ${!A._emLogOpen?
-      `<button class="btn btn-outline btn-full" style="margin-bottom:8px;border-color:#c62828;color:#c62828;font-weight:700" onclick="A._emLogOpen=true;render()">🚨 Log as Emergency Meal Instead</button>`
+      `<button class="btn btn-outline btn-full" style="margin-bottom:8px;border-color:#c62828;color:#c62828;font-weight:700" onclick="A._emLogOpen=true;render()">🚨 Log as an Emergency Meal</button>`
       :`<div style="background:#fff5f5;border:2px solid #c62828;border-radius:10px;padding:14px;margin-bottom:8px">
         <div style="font-weight:700;color:#c62828;margin-bottom:6px">🚨 Log as Emergency Meal</div>
-        <div style="font-size:13px;color:#555;margin-bottom:10px;line-height:1.5">This meal goes straight to your emergency freezer supply — not on the dinner calendar. How many gallon bags are you freezing?</div>
-        <div class="fg"><label class="lbl">Gallon Bags</label><input class="inp" type="number" id="em-din-qty" value="${Math.max(1,Math.round((A.recipe?.servings||4)/(A.householdSize||4)))}" min="1" max="10" style="text-align:center;font-size:20px;font-weight:700"></div>
-        <button class="btn btn-primary btn-full" style="background:#c62828;margin-bottom:6px" onclick="logDinnerAsEmergency()">🚨 Log as Emergency & Deduct Inventory</button>
+        <div style="font-size:13px;color:#555;margin-bottom:10px;line-height:1.5">This meal goes straight to your emergency freezer supply, not on the dinner calendar. Each bag is one dinner, so 2 bags means you make this recipe twice. Inventory comes off for every bag, anything you still need goes on your grocery list, and the meal stays marked "still needs to be made" until you mark it done.${r.freezeWell?'':' <strong>This dinner was not built to freeze well.</strong> Turn on "This dinner needs to freeze well" and build again if you are not sure it will freeze.'}</div>
+        <div class="fg"><label class="lbl">Gallon Bags</label><input class="inp" type="number" id="em-din-qty" value="2" min="1" max="10" style="text-align:center;font-size:20px;font-weight:700"></div>
+        <button class="btn btn-primary btn-full" style="background:#c62828;margin-bottom:6px" onclick="logDinnerAsEmergency()">🚨 Log Emergency Meals & Deduct Inventory</button>
         <button class="btn btn-ghost btn-full btn-sm" onclick="A._emLogOpen=false;render()">Cancel</button>
       </div>`}
       ${!A._lunchBankOpen?
@@ -2334,7 +2364,7 @@ function removeMeal(dateKey,slot){
 
     A.grocery=A.grocery.filter(g=>{
       // Always keep manually added or completed items
-      if(g.manualAdd||g.done)return true;
+      if(g.manualAdd||g.done||g.forEmergency)return true;
       // Remove items tagged to this date unless another meal on same date needs them
       if(g.scheduledDate===dateKey){
         return otherMealsOnDate.includes(g.name?.toLowerCase());
@@ -2650,47 +2680,120 @@ function deductInventory(pull){
   deductPantryItems(pull);
 }
 
+// ─── STOCK CHECK + BUY LIST (shared by every way a meal is saved) ─────────────
+const _stockDrop=['frozen','canned','dry','dried','fresh','cooked','precooked','home','jarred','bag','bags','can','cans','jar','jars','quart','shredded','diced','chopped','sliced','cubed','pulled','florets','floret','cut','steamed','of','and'];
+function _stockTokens(n){return String(n||'').toLowerCase().replace(/[()&,\/\-]/g,' ').split(/\s+/).filter(w=>w&&!_stockDrop.includes(w)).map(w=>w.replace(/ies$/,'y').replace(/s$/,'')).sort().join(' ');}
+// What is on hand for one pull line: {have, unit, form} or null when the line is not a counted bag/can item
+function stockForPull(p){
+  const q=String(p&&p.qty||'').toLowerCase();
+  const m=q.match(/(\d+(?:\.\d+)?)\s*(?:quart\s+|gallon\s+|frozen\s+|cooked\s+)*(bag|can|jar)s?\b/);
+  if(!m)return null;
+  const need=parseFloat(m[1]);if(!need)return null;
+  const form=m[2]==='bag'?'frozen':'canned';
+  const key=_stockTokens(p.item);if(!key)return null;
+  const base=form==='frozen'?(A.bases||[]).find(b=>_stockTokens(b.name)===key):null;
+  const sup=base?null:(A.supports||[]).find(s=>_stockTokens(s.name)===key&&(s.storageTypes||[]).includes(form));
+  const it=base||sup;if(!it)return null;
+  return{need,have:+(it[form]||0),unit:form==='frozen'?'bag':'can',name:it.name};
+}
+// Every counted item the recipe needs more of than is on hand, for `batches` batches
+function stockShortfalls(recipe,batches){
+  const out=[];const n=Math.max(1,batches||1);
+  (recipe&&recipe.pull||[]).forEach(p=>{
+    const st=stockForPull(p);if(!st)return;
+    const need=st.need*n;
+    if(need>st.have)out.push({item:p.item,need,have:st.have,short:+(need-st.have).toFixed(2),unit:st.unit});
+  });
+  return out;
+}
+// After a build: nothing is shown as "from your stock" beyond what is really there
+function applyStockCheck(recipe){
+  if(!recipe||!recipe.pull)return;
+  const pl=(n,u)=>n+' '+u+(n===1?'':'s');
+  stockShortfalls(recipe,1).forEach(sf=>{
+    const p=recipe.pull.find(x=>x.item===sf.item);if(!p)return;
+    p.short=true;
+    p.prepNote=sf.have>0?('You have '+pl(sf.have,sf.unit)+' on hand. Buy '+pl(sf.short,sf.unit)+' more.'):'Not in your inventory. Buy this.';
+    if(!recipe.groceryFlags)recipe.groceryFlags=[];
+    const ex=recipe.groceryFlags.find(f=>String(f.name||'').toLowerCase()===String(sf.item).toLowerCase());
+    const flag={name:sf.item,qty:pl(sf.short,sf.unit),urgency:'out',reason:'The recipe needs '+pl(sf.need,sf.unit)+'. You have '+sf.have+'.'};
+    if(ex)Object.assign(ex,flag);else recipe.groceryFlags.push(flag);
+  });
+}
+// Everything the recipe screen shows under "You Need to Buy"
+function recipeBuyItems(recipe){
+  const out=[];const seen=n=>out.find(b=>String(b.name||'').toLowerCase()===String(n||'').toLowerCase());
+  (recipe&&recipe.groceryFlags||[]).forEach(f=>{if(f&&f.name&&!seen(f.name))out.push({name:f.name,qty:f.qty||'',urgency:f.urgency||'',reason:f.reason||''});});
+  const rx=/purchase|buy at|to buy|buy this|buy the rest|grocery list|not in stock|not in your inventory|need to buy/i;
+  const basic=/^(salt|black pepper|pepper|water|kosher salt|sea salt)\b/i;
+  (recipe&&recipe.pull||[]).forEach(p=>{
+    if(!p||!p.item||basic.test(p.item))return;
+    if(!rx.test(p.prepNote||''))return;
+    if(!seen(p.item))out.push({name:p.item,qty:p.qty||'',urgency:'out',reason:''});
+  });
+  return out;
+}
+function addBuyItemsToGrocery(items,dateVal,reason,forEmergency){
+  if(!A.grocery)A.grocery=[];let added=0;
+  items.forEach(b=>{
+    if(!b||!b.name)return;
+    if(A.grocery.find(g=>g.name===b.name&&g.scheduledDate===dateVal&&!g.done))return;
+    A.grocery.push({id:Date.now()+Math.random()*1000|0,name:b.name,urgency:b.urgency||'out',qty:b.qty||'',reason:b.reason||reason||'',done:false,scheduledDate:dateVal,forEmergency:!!forEmergency});
+    added++;
+  });
+  return added;
+}
+
+// One way to log an emergency meal: build a dinner, then log it here.
 function logDinnerAsEmergency(){
   if(!A.recipe)return;
-  const qty=parseInt(document.getElementById('em-din-qty')?.value)||1;
-  const dateMade=new Date().toISOString().split('T')[0];
-  // Build from-frozen reheat tip based on dish type
-  const title=(A.recipe.title||'').toLowerCase();
-  const isBag=title.includes('soup')||title.includes('stew')||title.includes('chili')||title.includes('gumbo')||title.includes('curry')||title.includes('bean')||title.includes('rice bowl');
-  const isPan=title.includes('casserole')||title.includes('bake')||title.includes('pie')||title.includes('lasagna')||title.includes('enchilada')||title.includes('pasta')||title.includes('penne')||title.includes('ziti')||title.includes('shephard')||title.includes('shepherd');
-  let reheaTip='';
-  if(isBag){
-    reheaTip='REHEAT FROM FROZEN: Transfer bag to pot, heat over medium 20-25 min stirring occasionally. Or microwave from frozen 8-10 min, stirring halfway. Do not thaw first. Keeps 3-6 months.';
-  } else if(isPan){
-    reheaTip='REHEAT FROM FROZEN: Bake covered at 375°F for 75-90 min, uncover last 15-20 min until bubbly and golden. Do not thaw first. Keeps 3-6 months.';
-  } else {
-    reheaTip='REHEAT FROM FROZEN: If in gallon bags — transfer to pot, heat medium 20-25 min. If in 9x13 pan — bake covered 375°F 75-90 min, uncover last 15-20 min. Do not thaw first. Keeps 3-6 months.';
+  const qty=Math.max(1,parseInt(document.getElementById('em-din-qty')?.value)||2);
+  const dateVal=dateKey(new Date());
+  const rec={...A.recipe};
+  const pl=(n,u)=>n+' '+u+(n===1?'':'s');
+  // Reheat directions, unless the builder already wrote them
+  if(!/reheat from frozen/i.test(rec.tip||'')){
+    const title=(rec.title||'').toLowerCase();
+    const isBag=/soup|stew|chili|gumbo|curry|bean|rice bowl|skillet/.test(title);
+    const isPan=/casserole|bake|pie|lasagna|enchilada|pasta|penne|ziti|shephard|shepherd|mac/.test(title);
+    const reheat=isBag&&!isPan?'REHEAT FROM FROZEN: Transfer bag to pot, heat over medium 20-25 min stirring occasionally. Or microwave from frozen 8-10 min, stirring halfway. Do not thaw first. Keeps 3-6 months.'
+      :isPan?'REHEAT FROM FROZEN: Bake covered at 375°F for 75-90 min, uncover last 15-20 min until bubbly and golden. Do not thaw first. Keeps 3-6 months.'
+      :'REHEAT FROM FROZEN: If in gallon bags — transfer to pot, heat medium 20-25 min. If in 9x13 pan — bake covered 375°F 75-90 min, uncover last 15-20 min. Do not thaw first. Keeps 3-6 months.';
+    rec.tip=(rec.tip?rec.tip+' ':'')+reheat;
   }
-  const emRecipe={...A.recipe,tip:reheaTip};
+  // What has to be bought for ALL the bags: items not on hand, plus anything the stock runs short on
+  const shortfalls=stockShortfalls(rec,qty);
+  const shortNames=shortfalls.map(sf=>String(sf.item).toLowerCase());
+  const eBuy=recipeBuyItems(rec).filter(b=>!shortNames.includes(String(b.name).toLowerCase())).map(b=>({...b,qty:qty>1&&b.qty?b.qty+' × '+qty:b.qty}));
+  shortfalls.forEach(sf=>eBuy.push({name:sf.item,qty:pl(sf.short,sf.unit),urgency:'out',reason:pl(qty,'bag')+' of '+rec.title+' need '+pl(sf.need,sf.unit)+'. You have '+sf.have+'.'}));
+  // Inventory comes off once for every bag
+  for(let i=0;i<qty;i++)deductInventory(rec.pull);
   if(!A.emergency)A.emergency=[];
-  A.emergency.push({
-    id:'em_'+Date.now(),
-    name:A.recipe.title,
-    qty,
-    dateMade,
-    recipe:emRecipe
+  A.emergency.push({id:'em_'+Date.now(),name:rec.title,qty,dateMade:dateVal,todo:true,recipe:rec});
+  // Cook / assembly reminders
+  const PROTEIN_KEYWORDS=['chicken','beef','turkey','pork','salmon','tuna','shrimp','sausage','steak','ground','shredded'];
+  const eCookList=A.emergencyCookList||[];let proteinsFound=false;
+  (rec.pull||[]).forEach(p=>{
+    if(!PROTEIN_KEYWORDS.some(kw=>(p.item||'').toLowerCase().includes(kw)))return;
+    proteinsFound=true;
+    const needsCooking=/needs to be cooked|will need to purchase|buy this|not in your inventory/i.test(p.prepNote||'');
+    const lbsMatch=(p.qty||'').match(/(\d+(?:\.\d+)?)\s*lbs?/i);
+    const bagMatch=(p.qty||'').match(/(\d+)\s*bag/i);
+    const bags=bagMatch?parseInt(bagMatch[1])*qty:lbsMatch?Math.ceil(parseFloat(lbsMatch[1])*qty/1.5):qty;
+    if(!eCookList.find(e=>e.protein===p.item&&e.mealName===rec.title))
+      eCookList.push({protein:p.item,bags,rawLbs:needsCooking?(bags*1.5*1.43).toFixed(1)+' lbs raw':null,type:'emergency',mealName:rec.title,needsCooking,icon:p.icon||'🥩',qty:p.qty});
   });
-  // Deduct inventory
-  if(A.recipe.pull){
-    A.recipe.pull.forEach(p=>{
-      const ql=(p.qty||'').toLowerCase();
-      const bagMatch=ql.match(/(\d+)\s*bag/);
-      if(bagMatch){
-        const bags=parseInt(bagMatch[1]);
-        const base=A.bases.find(b=>b.name.toLowerCase().includes((p.item||'').toLowerCase().split(' ')[0]));
-        if(base&&base.frozen>=bags)base.frozen-=bags;
-      }
-    });
-  }
+  if(!proteinsFound&&!eCookList.find(e=>e.mealName===rec.title))
+    eCookList.push({protein:'Ingredients',bags:qty,rawLbs:null,type:'emergency',mealName:rec.title,needsCooking:false,icon:'🚨',qty:pl(qty,'gallon bag')});
+  A.emergencyCookList=eCookList;
+  const added=addBuyItemsToGrocery(eBuy,dateVal,'For emergency meal: '+rec.title,true);
   A._emLogOpen=false;
   A.recipe=null;
-  save();render();
-  showToast('🚨 '+qty+' emergency meal'+(qty!==1?'s':'')+' logged — '+A.emergency[A.emergency.length-1]?.name||'');
+  A.buildEmergency=false;
+  save();
+  A.invTab='emergency';
+  showPage('inventory');
+  alert('✅ '+pl(qty,'emergency meal')+' saved as still needs to be made. Inventory came off for '+pl(qty,'bag')+'. Mark '+(qty===1?'it':'them')+' done on the Emergency tab once '+(qty===1?'it is':'they are')+' in the freezer.'+(added>0?' '+pl(added,'item')+' to buy added to your grocery list.':' Nothing to buy for this one.'));
 }
 function logEmergencyMeal(){
   const dateVal=document.getElementById('em-made-date')?.value||dateKey(new Date());
@@ -2809,15 +2912,7 @@ function markEmergencyCooked(id){
   // Store recipe WITH its cookList so recalc can use it
   A.calendarByDate[dateVal][slot]={...A.recipe,cookList:A.recipe.cookList||null};
   deductInventory(A.recipe.pull);
-  if(A.recipe.groceryFlags?.length>0){
-    A.recipe.groceryFlags.forEach(flag=>{
-      const sd=document.getElementById('cal-date')?.value||dateKey(new Date());
-      // Allow same item for different weeks — each week needs its own entry
-      if(!A.grocery.find(g=>g.name===flag.name&&g.scheduledDate===sd)){
-        A.grocery.push({id:Date.now()+Math.random()*1000|0,name:flag.name,urgency:flag.urgency||'low',qty:flag.qty,reason:flag.reason,done:false,scheduledDate:sd});
-      }
-    });
-  }
+  addBuyItemsToGrocery(recipeBuyItems(A.recipe).map(b=>({...b,urgency:b.urgency||'low'})),dateVal,'');
   recalcCookListFromCalendar();
   save();
   A.recipe=null;
@@ -4058,9 +4153,9 @@ function rGuide(){
       <div>
         <div style="font-size:14px;font-weight:700;margin-bottom:4px">Emergency Layer</div>
         <div style="font-size:13px;color:var(--text-muted);line-height:1.5">Your safety net — <strong>6 fully assembled meals per week</strong> in gallon bags or 9x13 pans. Pull one on a hard night, heat from frozen, done. Zero thinking required.<br><br>
-<strong>Two ways to build:</strong><br>
-<strong>1. Emergency Mode toggle</strong> — Flip it on in the builder. The entire batch goes to the freezer tonight — nothing gets served. The recipe scales to a double batch. Use this for dedicated freezer cook sessions.<br><br>
-<strong>2. Log a dinner as emergency</strong> — Build any dinner normally, then on the result screen tap <strong>🚨 Log as Emergency Meal Instead</strong>. Pick how many gallon bags you're freezing. The meal skips the calendar and goes straight to your emergency supply. Use this when you cook a big batch and want to freeze some for later.<br><br>
+<strong>How to build one:</strong><br>
+<strong>1.</strong> In the Meal Builder, turn on <strong>❄️ This dinner needs to freeze well</strong>, then build your dinner. You get a simple dinner that freezes and reheats well.<br><br>
+<strong>2.</strong> On the result screen tap <strong>🚨 Log as an Emergency Meal</strong> and pick how many gallon bags you are freezing. Each bag is one dinner, so 2 bags means you make the recipe twice. The meal skips the calendar and goes to your emergency supply, inventory comes off for every bag, and anything you still need goes on your grocery list.<br><br>
 <strong>Reheating:</strong> Always from frozen — never thaw first. 9x13 pans: covered at 375°F for 75-90 min, uncovered last 15-20 min. Gallon bag soups/stews: pot over medium heat 20-25 min. Label every bag with the meal name, date, and reheat instructions.</div>
       </div>
     </div>
