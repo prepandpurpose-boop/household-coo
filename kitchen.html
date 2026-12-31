@@ -1962,7 +1962,7 @@ ${anchor?`ANCHOR OVERRIDE — MANDATORY: Build this specific meal: "${anchor}". 
 Dietary restrictions: ${A.dietary.length>0?A.dietary.join(', '):'none'}
 
 ${freezeWell?'FREEZER-FRIENDLY DINNER: ON — a simple dinner that freezes and reheats well, gallon bags or a 9x13 pan, normal servings (do not double)':''}
-ONE LINE PER ITEM — MANDATORY: Each on-hand item appears on the pull list ONE time, under the exact name it has in the inventory lists below. Never list the same food twice under two names (for example a named jar of sauce and also "Jarred Pasta Sauce"). The total you pull of any item, across the whole recipe, can never be more than the amount listed for it.
+ONE LINE PER ITEM — MANDATORY: Each on-hand item appears on the pull list ONE time, under the exact name it has in the inventory lists below. Never list the same food twice under two names (for example a named jar of sauce and also "Jarred Pasta Sauce"). The total you pull of any item, across the whole recipe, can never be more than the amount listed for it. SAME NAME EVERYWHERE: whatever an item is called on the pull list (brand name included), call it exactly that in every step and in the tip. If the inventory names a brand, use the brand name every time. Never call it by a generic name in one place and its brand name in another.
 SUPPORT STOCK RULE — MANDATORY: Every support, fresh item and staple below shows how much is on hand. Never write a pull amount larger than the amount listed. If the dish needs more than is on hand, write the pull amount the dish needs, set prepNote to "You have X on hand. Buy the rest." and put the missing amount on groceryFlags with urgency "out".
 
 PROTEIN STOCK RULE — MANDATORY: Each protein below shows how many bags are in stock. Never build a meal that needs more bags of a protein than are in stock. A protein with only 1 bag cannot carry a meal that needs 2 or more bags, and can never carry an emergency double batch. Unless the user selected a protein, choose the protein with the MOST bags in stock, and do not use the same low-stock protein meal after meal. If no single protein has enough bags, combine two proteins that are in stock.
@@ -4417,14 +4417,20 @@ function _printRecipeObj(r,dateStr,slot){
   const pull=(r.pull||[]);
   const steps=(r.steps||[]);
   const tip=r.tip||'';
-  const stockKw=['quart bag','frozen bag','cans','1 can','bag ='];
-  const fromStock=pull.filter(p=>stockKw.some(k=>p.qty&&p.qty.toLowerCase().includes(k)));
-  const fromKitchen=pull.filter(p=>!stockKw.some(k=>p.qty&&p.qty.toLowerCase().includes(k)));
+  // Same three groups as the recipe screen: buy / counted bags, cans and jars / pantry and fridge
+  const _buyNames=(typeof recipeBuyItems==='function'?recipeBuyItems(r):[]).map(b=>String(b.name||b.item||'').toLowerCase()).filter(Boolean);
+  const _buyRxP=/purchase|buy at|to buy|buy this|buy the rest|grocery list|not in stock|not in your inventory|need to buy/i;
+  const _isBuyP=p=>{const n=String(p.item||'').toLowerCase();return !!p.short||_buyRxP.test(p.prepNote||'')||_buyNames.some(f=>n.includes(f)||f.includes(n));};
+  const _isStockP=p=>/\b(bags?|cans?|jars?)\b/i.test(String(p.qty||''));
+  const toBuyP=pull.filter(_isBuyP);
+  const fromStock=pull.filter(p=>!_isBuyP(p)&&_isStockP(p));
+  const fromKitchen=pull.filter(p=>!_isBuyP(p)&&!_isStockP(p));
   const html='<html><head><title>'+title+'</title><style>*{box-sizing:border-box;margin:0;padding:0}body{font-family:Georgia,serif;background:#fff;color:#1a1a1a;padding:32px 28px;max-width:680px;margin:0 auto}.hdr{display:flex;justify-content:space-between;align-items:baseline;border-bottom:3px solid #1e4d35;padding-bottom:10px;margin-bottom:24px}.hdr-b{font-size:20px;font-weight:700;color:#1e4d35}.rtitle{font-size:26px;font-weight:700;color:#1e4d35;margin-bottom:8px}.rdesc{font-size:14px;color:#666;line-height:1.6;margin-bottom:14px;font-style:italic}.macros{display:flex;gap:16px;margin-bottom:16px;padding:10px;background:#f9f9f9;border-radius:8px}.macros span{font-size:12px;font-weight:600;color:#1e4d35}.sh{font-size:10px;font-weight:700;text-transform:uppercase;color:#888;margin:14px 0 6px;border-top:1px solid #eee;padding-top:8px}.pl{list-style:none;padding:0}.pl li{font-size:13px;padding:5px 0;border-bottom:1px solid #f5f5f5}.sl{padding-left:18px}.sl li{font-size:13px;line-height:1.7;padding:3px 0}.tip{margin-top:12px;background:#fff8e1;border-left:3px solid #b5850a;padding:10px 14px;font-size:12px;color:#6b5100;border-radius:0 5px 5px 0}.ftr{margin-top:28px;border-top:1px solid #eee;padding-top:10px;font-size:11px;color:#bbb;text-align:center}@media print{body{padding:16px}}</style></head><body>'
     +'<div class="hdr"><div class="hdr-b">Provision House</div><div style="font-size:12px;color:#888">'+(dateStr||new Date().toLocaleDateString('en-US',{month:'long',day:'numeric',year:'numeric'}))+(slot?' · '+slot:'')+'</div></div>'
     +'<div class="rtitle">'+title+'</div>'
     +(r.description?'<div class="rdesc">'+r.description+'</div>':'')
     +(r.macros?'<div class="macros"><span>'+r.macros.cal+' cal</span><span>'+r.macros.protein+'g protein</span><span>'+r.macros.carbs+'g carbs</span><span>'+r.macros.fat+'g fat</span></div>':'')
+    +(toBuyP.length>0?'<div class="sh">🛒 You Need to Buy</div><ul class="pl">'+toBuyP.map(p=>'<li><strong>'+p.item+'</strong> — '+p.qty+(p.short&&p.prepNote?' ('+p.prepNote+')':'')+'</li>').join('')+'</ul>':'')
     +(fromStock.length>0?'<div class="sh">❄️ From Your Stock</div><ul class="pl">'+fromStock.map(p=>'<li><strong>'+p.item+'</strong> — '+p.qty+(p.prepNote?' ('+p.prepNote+')':'')+'</li>').join('')+'</ul>':'')
     +(fromKitchen.length>0?'<div class="sh">🧂 From Your Kitchen</div><ul class="pl">'+fromKitchen.map(p=>'<li><strong>'+p.item+'</strong> — '+p.qty+'</li>').join('')+'</ul>':'')
     +(r.cookTime?'<div style="background:#1e4d35;color:#fff;border-radius:5px;padding:8px 12px;margin:10px 0;font-size:12px;font-weight:700">⏱️ '+r.cookTime+'</div>':'')
