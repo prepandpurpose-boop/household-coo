@@ -2666,11 +2666,19 @@ function deductInventory(pull){
           const pt=normT(pName);let best=0;
           A.supports.forEach(s=>{const st=normT(s.name||'');if(st.length&&st.every(w=>pt.includes(w))&&st.length>best){best=st.length;support2=s;}});
         }
-        const item=base||support||support2;
+        let item=base||support||support2;
+    // Same name saved twice: take from the one that really has it in the form the recipe names
+    const wantForm=isBagRef?'frozen':(isCanRef?'canned':null);
+    if(item&&wantForm&&!((+item[wantForm]||0)>0)&&typeof _stockTokens==='function'){
+      const k=_stockTokens(item.name);
+      const alt=(base?A.bases:A.supports).find(x=>x!==item&&_stockTokens(x.name)===k&&(+x[wantForm]||0)>0);
+      if(alt)item=alt;
+    }
     if(item){
       const num=parseInt(p.qty)||1;
       const deduct=Math.max(1,num);
-      if((item.frozen||0)>0)item.frozen=Math.max(0,item.frozen-deduct);
+      if(wantForm&&(+item[wantForm]||0)>0)item[wantForm]=Math.max(0,item[wantForm]-deduct);
+      else if((item.frozen||0)>0)item.frozen=Math.max(0,item.frozen-deduct);
       else if((item.canned||0)>0)item.canned=Math.max(0,item.canned-deduct);
       else if((item.dry||0)>0)item.dry=Math.max(0,item.dry-deduct);
       else if((item.each||0)>0)item.each=Math.max(0,item.each-deduct);
@@ -2691,10 +2699,11 @@ function stockForPull(p){
   const need=parseFloat(m[1]);if(!need)return null;
   const form=m[2]==='bag'?'frozen':'canned';
   const key=_stockTokens(p.item);if(!key)return null;
-  const base=form==='frozen'?(A.bases||[]).find(b=>_stockTokens(b.name)===key):null;
-  const sup=base?null:(A.supports||[]).find(s=>_stockTokens(s.name)===key&&(s.storageTypes||[]).includes(form));
-  const it=base||sup;if(!it)return null;
-  return{need,have:+(it[form]||0),unit:form==='frozen'?'bag':'can',name:it.name};
+  // The same name can be saved more than once (a built-in line and one the user added): count them all
+  const bs=form==='frozen'?(A.bases||[]).filter(b=>_stockTokens(b.name)===key):[];
+  const sups=bs.length?[]:(A.supports||[]).filter(s=>_stockTokens(s.name)===key&&((s.storageTypes||[]).includes(form)||(+s[form]||0)>0));
+  const its=bs.length?bs:sups;if(!its.length)return null;
+  return{need,have:its.reduce((t,i)=>t+(+i[form]||0),0),unit:form==='frozen'?'bag':'can',name:its[0].name};
 }
 // Every counted item the recipe needs more of than is on hand, for `batches` batches
 function stockShortfalls(recipe,batches){
