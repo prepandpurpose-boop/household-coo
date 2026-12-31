@@ -93,7 +93,7 @@
       const key = it.type === 'maintenance' ? 'm:' + it.id + '|' + ds : '';
       out.push({ type: it.type, title, who: it.who, rm: it.id, key, notes: it.notes, done: !!(key && S.cal.done[key]) });
     });
-    (S.tasks || []).forEach(t => { if (t.due_date !== ds) return; if (t.kind === 'chore') { out.push({ type: 'chore', title: (t.due_time ? tm(t.due_time) + ' ' : '') + t.title, who: t.assigned_to, chore: t.id, status: t.status, done: t.status === 'done' }); return; } out.push({ type: t.kind === 'appointment' ? 'appointment' : 'todo', title: (t.due_time ? tm(t.due_time) + ' ' : '') + t.title, who: t.assigned_to, tid: t.id, notes: t.handoff_notes, done: t.status === 'done' }); });
+    (S.tasks || []).forEach(t => { if (t.kind === 'chore' && t.due_date !== ds && (t.repeat === 'daily' || t.repeat === 'weekly') && t.status !== 'done' && t.due_date && ds > t.due_date && (t.repeat === 'daily' || Math.round((pd(ds) - pd(t.due_date)) / 864e5) % 7 === 0)) { out.push({ type: 'chore', title: (t.due_time ? tm(t.due_time) + ' ' : '') + t.title, who: t.assigned_to, chore: t.id, status: 'open', ahead: true, done: false }); return; } if (t.due_date !== ds) return; if (t.kind === 'chore') { out.push({ type: 'chore', title: (t.due_time ? tm(t.due_time) + ' ' : '') + t.title, who: t.assigned_to, chore: t.id, status: t.status, done: t.status === 'done' }); return; } out.push({ type: t.kind === 'appointment' ? 'appointment' : 'todo', title: (t.due_time ? tm(t.due_time) + ' ' : '') + t.title, who: t.assigned_to, tid: t.id, notes: t.handoff_notes, done: t.status === 'done' }); });
     if (moneyOK()) {
       const d = pd(ds);
       (S.mdata.overhead || []).forEach(o => {
@@ -113,7 +113,7 @@
 
   function rowHtml(it, ds, showDate) {
     const t = TYPES[it.type] || ['', '#666'];
-    if (it.chore) { const ct = (S.tasks || []).find(x => x.id === it.chore) || {}; return '<div class="cal-row"><span style="flex:0 0 28px"></span><div style="flex:1"><div class="' + (it.done ? 'done-t' : '') + '" style="font-weight:600"><span class="cal-tag" style="background:' + t[1] + '">Chore</span>' + esc(it.title) + (it.who ? '<span class="chip">' + esc(who(it.who)) + '</span>' : '') + (typeof chorePill === 'function' ? chorePill(ct) : '') + '</div>' + (showDate ? '<div class="note">' + DN[pd(ds).getDay()] + ' ' + MN[pd(ds).getMonth()].slice(0, 3) + ' ' + pd(ds).getDate() + '</div>' : '') + '</div><button class="btn ghost" style="min-height:32px;padding:0 12px" data-chopen="' + esc(it.chore) + '">Open</button></div>'; }
+    if (it.chore) { const ct = (S.tasks || []).find(x => x.id === it.chore) || {}; return '<div class="cal-row"><span style="flex:0 0 28px"></span><div style="flex:1"><div class="' + (it.done ? 'done-t' : '') + '" style="font-weight:600"><span class="cal-tag" style="background:' + t[1] + '">Chore</span>' + esc(it.title) + (it.who ? '<span class="chip">' + esc(who(it.who)) + '</span>' : '') + (typeof chorePill === 'function' ? chorePill(it.ahead ? { status: 'open' } : ct) : '') + '</div>' + (showDate ? '<div class="note">' + DN[pd(ds).getDay()] + ' ' + MN[pd(ds).getMonth()].slice(0, 3) + ' ' + pd(ds).getDate() + '</div>' : '') + '</div><button class="btn ghost" style="min-height:32px;padding:0 12px" data-chopen="' + esc(it.chore) + '">Open</button></div>'; }
     const can = (it.tid && (canManage() || it.who === S.user.id)) || (it.key && canManage());
     const box = can ? '<button class="chk ' + (it.done ? 'done' : '') + '" ' + (it.tid ? 'data-tk="' + it.tid + '"' : 'data-ck="' + esc(it.key) + '"') + ' aria-label="Mark done">' + (it.done ? '&#10003;' : '') + '</button>' : '<span style="flex:0 0 28px"></span>';
     const dl = showDate ? '<div class="note">' + DN[pd(ds).getDay()] + ' ' + MN[pd(ds).getMonth()].slice(0, 3) + ' ' + pd(ds).getDate() + '</div>' : '';
@@ -225,9 +225,9 @@ function myMoney() {
     for (let i = 1; i <= 7; i++) { const ds = addDays(t, i); itemsOn(ds).forEach(it => { if (it.type !== 'payday') up.push({ ds, it }); }); }
     const sec = (h, body) => body ? '<h3 style="margin:14px 0 2px;font-size:20px">' + h + '</h3>' + body : '';
     const html = sec('Overdue', od.map(x => rowHtml(x.it, x.ds, true)).join('')) +
-      mealsHtml(t) + sec('Today', now.map(it => rowHtml(it, t, false)).join('')) +
+      mealsHtml(t) + sec('Today · ' + DN[pd(t).getDay()] + ' ' + MN[pd(t).getMonth()].slice(0, 3) + ' ' + pd(t).getDate(), now.map(it => rowHtml(it, t, false)).join('') || '<p class="note">Nothing due today.</p>') +
       sec('Next 7 days', up.map(x => rowHtml(x.it, x.ds, true)).join(''));
-    return '<div class="card" style="margin-bottom:18px"><h2>Today</h2>' + (html || '<p class="note">Nothing due today or this week.</p>') + '</div>';
+    return '<div class="card" style="margin-bottom:18px"><h2>This week</h2>' + html + '</div>';
   };
 
   window.calView = function () {
